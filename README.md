@@ -1,6 +1,6 @@
-# WhatsApp RAG — CGU Assistant
+# CGU RAG Assistant
 
-A Retrieval-Augmented Generation (RAG) chatbot for **C. V. Raman Global University (CGU/CVRGU), Bhubaneswar, Odisha** — answers questions about admissions, academics, fees, exams, hostel, and campus life, grounded in the university's own fee structure, FAQ, notice board, and examination cell content. Built with LangGraph, FastAPI, and Qdrant, with guardrails, conversational memory, image retrieval, and an automated evaluation pipeline.
+A Retrieval-Augmented Generation (RAG) chatbot for **C. V. Raman Global University (CGU/CVRGU), Bhubaneswar, Odisha** — answers questions about admissions, academics, fees, exams, hostel, and campus life, grounded in the university's own fee structure, FAQ, notice board, and examination cell content. Ships as a standalone web chatbot: a FastAPI backend (SSE streaming) with a browser frontend, built on LangGraph and Qdrant, with guardrails, conversational memory, image retrieval, and an automated evaluation pipeline.
 
 ## Features
 
@@ -32,7 +32,7 @@ State (`src/graph/state.py`) persists per `thread_id` in Postgres, so a browser 
 | Orchestration | LangChain, LangGraph |
 | API | FastAPI (SSE streaming), Uvicorn |
 | Vector store | Qdrant (hybrid dense+sparse, TurboQuant 4-bit quantization on the text collection) |
-| Embeddings | Fireworks (Qwen3, dense) + local BM25 via fastembed (sparse) |
+| Embeddings | Fireworks (Qwen3-8B, dense, with a local Qwen3-0.6B ONNX fallback) + local BM25 via fastembed (sparse) |
 | Reranking | Cohere |
 | LLM gateway | Portkey (response + worker/grader model routing) |
 | Guardrails | NeMo Guardrails (NVIDIA NIM content-safety/jailbreak models, Groq topic classifier) |
@@ -46,7 +46,7 @@ State (`src/graph/state.py`) persists per `thread_id` in Postgres, so a browser 
 ## Project structure
 
 ```
-whatsapp-rag/
+CGU-rag/
 ├── src/
 │   ├── config.py              # Centralized pydantic-settings config (reads .env)
 │   ├── observability.py       # Logfire setup
@@ -112,7 +112,7 @@ uv run python -m scripts.ingest_dynamic   # dynamic: notice board + examination 
 uv run python -m scripts.index_images     # campus image categories → Qdrant + Redis
 ```
 
-All three are idempotent — safe to re-run after updating `data/*.md` or when the source website changes.
+None of the three de-duplicate on re-run: each call generates fresh document/vector IDs and adds them alongside whatever is already in the collection — running the same script twice doubles that data rather than replacing it. Re-running after a source update (`data/*.md` changed, notice board has new postings, image folders changed) is the intended use, but requires clearing the affected collection/category first if you want to avoid duplicates; there is no upsert-by-content-hash logic today.
 
 ### Run the app
 
@@ -147,17 +147,12 @@ pytest
 pytest --cov=src tests/
 ```
 
-Async tests run automatically (`asyncio_mode = "auto"`, configured in `pyproject.toml`). External services (Qdrant, Redis, LLMs) should be mocked in unit tests.
+`tests/test_retrieval.py` and `test_graph.py` are integration tests: they call the compiled graph and its tools directly against live Qdrant, Postgres, and LLM/reranker services, so a fully populated `.env` (and prior ingestion having run) is required — nothing is mocked. Async tests run automatically (`asyncio_mode = "auto"`, configured in `pyproject.toml`).
 
 ## Configuration notes
 
 - **Guardrails run in parallel** (`config/config.yml` → `rails.input.parallel: true`) — jailbreak detection, content safety, and topic control fire concurrently instead of sequentially, cutting input-rail latency to the slowest single check instead of their sum.
 - **`config/actions.py`** overrides NeMo's built-in `self_check_input` action to consider the immediately-preceding turn when judging topic relevance, so short follow-ups ("give me for btech") aren't misjudged as off-topic in isolation.
 - **TurboQuant (4-bit) quantization** is enabled on the `my_documents` Qdrant collection's dense vectors (`src/vector_store/qdrant_client.py`) — ~8x storage reduction with minimal recall loss; the image collection is left unquantized.
-- **Guardrails NIM/Groq calls** and most third-party API usage here run on free-tier quotas — expect occasional latency variance from those providers, independent of anything in this codebase.
-
-## Known limitations
-
-- Image retrieval matches query text against 5 fixed category *captions*, not true multimodal (e.g. CLIP) image embeddings — works well for the current 5 categories, won't scale to open-ended per-image search.
-- No semantic response caching — every query is processed fresh (Redis is only used as the image docstore).
-- The evaluation dataset covers fee-structure Q&A; it should be refreshed whenever `data/fee_structure.md` changes (ground-truth answers go stale otherwise — this happened once already).
+- **Guardrails NIM and Groq calls, and most third-party APIs used here, run on free-tier quotas** — latency and rate limits follow each provider's free-tier terms.
+- **Dense embeddings have a local fallback**: `get_dense_embeddings()` (`src/embeddings/resilient_embeddings.py`) calls Fireworks first; on failure it retries against a local Qwen3-Embedding-0.6B ONNX model (`src/embeddings/fallback_embeddings.py`, no API key, lazy-loaded — it never runs unless Fireworks fails). Every fallback use is logged via `logfire.error`.

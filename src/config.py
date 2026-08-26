@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     fireworks_embedding_model: str = "accounts/fireworks/models/qwen3-embedding-8b"
     embedding_dimensions: int = 1024
 
+    # --- Local fallback dense embeddings (Qwen3-Embedding-0.6B ONNX, no API
+    # key, used only when Fireworks is unavailable — see
+    # src/embeddings/fallback_embeddings.py for why this degrades recall
+    # rather than preserving it) ---
+    fallback_embedding_model: str = "n24q02m/Qwen3-Embedding-0.6B-ONNX"
+
     # --- Sparse embeddings (BM25 via fastembed, runs locally, no API key) ---
     sparse_embedding_model: str = "Qdrant/bm25"
 

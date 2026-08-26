@@ -34,6 +34,7 @@ dependencies = [
     "psycopg[binary]>=3.3.4",
     "pydantic-settings>=2.14.2",
     "pymupdf>=1.28.0",
+    "qwen3-embed>=0.1.0",
     "redis>=7.4.1",
     "uvicorn>=0.52.0",
     "websockets>=15.0.1",

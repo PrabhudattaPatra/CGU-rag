@@ -10,12 +10,12 @@ Why this file exists:
       - `embed_documents` is wrapped with @logfire.instrument, since this
         is a real network call to Fireworks — worth timing, and worth
         automatic error capture if the API call fails.
-      - A module-level cached factory (`get_dense_embeddings`) replaces
+      - The module-level cached factory used elsewhere
+        (`get_dense_embeddings`, in `resilient_embeddings.py`) replaces
         the notebook's pattern of instantiating `FireworksQwen3Embeddings(...)`
-        inline wherever it was needed — one shared instance per process.
+        inline wherever it was needed — one shared instance per process,
+        wrapped with a local fallback for when Fireworks is unreachable.
 """
-
-from functools import lru_cache
 
 import logfire
 from langchain_core.embeddings import Embeddings
@@ -58,12 +58,3 @@ class FireworksQwen3Embeddings(Embeddings):
         redundant nested span with no new information.
         """
         return self.embed_documents([text])[0]
-
-
-@lru_cache
-def get_dense_embeddings() -> FireworksQwen3Embeddings:
-    """Cached singleton — build the embeddings client once per process."""
-    return FireworksQwen3Embeddings(
-        model=settings.fireworks_embedding_model,
-        dimensions=settings.embedding_dimensions,
-    )

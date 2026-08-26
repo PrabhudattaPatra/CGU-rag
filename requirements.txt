@@ -30,3 +30,4 @@ google-genai
 httpx
 portkey_ai
 langchain-openai
+qwen3-embed
