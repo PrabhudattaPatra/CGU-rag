@@ -38,16 +38,10 @@ class Settings(BaseSettings):
         extra="ignore",  # ignore unrelated env vars instead of erroring
     )
 
-    # --- Fireworks (dense embeddings) ---
-    fireworks_api_key: str
-    fireworks_embedding_model: str = "accounts/fireworks/models/qwen3-embedding-8b"
+    # --- Dense embeddings: local Qwen3-Embedding-0.6B ONNX (no API key, no
+    # network call — see src/embeddings/local_embeddings.py) ---
+    embedding_model: str = "n24q02m/Qwen3-Embedding-0.6B-ONNX"
     embedding_dimensions: int = 1024
-
-    # --- Local fallback dense embeddings (Qwen3-Embedding-0.6B ONNX, no API
-    # key, used only when Fireworks is unavailable — see
-    # src/embeddings/fallback_embeddings.py for why this degrades recall
-    # rather than preserving it) ---
-    fallback_embedding_model: str = "n24q02m/Qwen3-Embedding-0.6B-ONNX"
 
     # --- Sparse embeddings (BM25 via fastembed, runs locally, no API key) ---
     sparse_embedding_model: str = "Qdrant/bm25"
@@ -77,7 +71,7 @@ class Settings(BaseSettings):
 
     # --- Groq (query classifier) ---
     groq_api_key: str
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "qwen/qwen3.6-27b"
 
     # --- Portkey gateway (response LLM routing) ---
     portkey_api_key: str

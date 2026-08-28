@@ -13,7 +13,6 @@ dvc-s3
 fastapi
 uvicorn
 langchain-qdrant
-langchain-fireworks
 fastembed
 bs4
 PyMuPDF
@@ -30,4 +29,5 @@ google-genai
 httpx
 portkey_ai
 langchain-openai
+langchain-nvidia-ai-endpoints
 qwen3-embed

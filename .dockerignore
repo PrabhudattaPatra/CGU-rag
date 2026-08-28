@@ -1,0 +1,30 @@
+# Secrets must never be baked into the image -- injected at deploy time
+# instead (Cloud Run --set-env-vars / --set-secrets). See DEPLOY.md.
+.env
+.env.*
+!.env.example
+
+.venv
+.git
+.gitignore
+__pycache__
+*.py[oc]
+*.egg-info
+build/
+dist/
+wheels/
+
+tests/
+.pytest_cache
+.ipynb_checkpoints
+*.ipynb
+
+.claude
+CLAUDE.md
+*.md
+!DEPLOY.md
+!README.md
+
+# Local dev/plan/scratch artifacts, never needed inside the image
+_*.py
+_*.log

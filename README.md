@@ -4,7 +4,7 @@ A Retrieval-Augmented Generation (RAG) chatbot for **C. V. Raman Global Universi
 
 ## Features
 
-- **Hybrid retrieval** — dense (Fireworks Qwen3 embeddings) + sparse (local BM25) search over Qdrant, reranked with Cohere, filtered on document type / academic year / active status.
+- **Hybrid retrieval** — dense (local Qwen3-0.6B ONNX embeddings) + sparse (local BM25) search over Qdrant, reranked with Cohere, filtered on document type / academic year / active status.
 - **Agentic graph** (LangGraph) — routes each turn through tool-calling, document grading, query rewriting, and answer generation, with persistent per-session memory via a Postgres checkpointer.
 - **Image retrieval** — matches a query against 5 indexed campus-image categories (classroom, canteen, campus, library, hostel) and serves the actual files.
 - **Guardrails** — NeMo Guardrails input/output rails (jailbreak detection, content safety, topic control) run **in parallel** for lower latency, with a history-aware topic classifier so short follow-up questions ("give me for btech" after an M.Tech question) aren't misjudged as off-topic.
@@ -32,7 +32,7 @@ State (`src/graph/state.py`) persists per `thread_id` in Postgres, so a browser 
 | Orchestration | LangChain, LangGraph |
 | API | FastAPI (SSE streaming), Uvicorn |
 | Vector store | Qdrant (hybrid dense+sparse, TurboQuant 4-bit quantization on the text collection) |
-| Embeddings | Fireworks (Qwen3-8B, dense, with a local Qwen3-0.6B ONNX fallback) + local BM25 via fastembed (sparse) |
+| Embeddings | Local Qwen3-0.6B ONNX (dense, `qwen3-embed`, no API key) + local BM25 via fastembed (sparse) |
 | Reranking | Cohere |
 | LLM gateway | Portkey (response + worker/grader model routing) |
 | Guardrails | NeMo Guardrails (NVIDIA NIM content-safety/jailbreak models, Groq topic classifier) |
@@ -50,7 +50,7 @@ CGU-rag/
 ├── src/
 │   ├── config.py              # Centralized pydantic-settings config (reads .env)
 │   ├── observability.py       # Logfire setup
-│   ├── embeddings/            # Fireworks dense + BM25 sparse embeddings
+│   ├── embeddings/            # Local dense (Qwen3-0.6B ONNX) + BM25 sparse embeddings
 │   ├── generation/             # LLM factories (Portkey) and prompts
 │   ├── graph/                 # LangGraph state, nodes, workflow, checkpointer
 │   ├── ingestion/              # Markdown/PDF loading, web scraping, image indexing
@@ -93,7 +93,6 @@ All settings are typed and validated in `src/config.py` (`get_settings()`). Requ
 | `QDRANT_URL`, `QDRANT_API_KEY` | Vector store |
 | `REDIS_URL` | Image docstore |
 | `DATABASE_URL` | Postgres (LangGraph checkpointer) |
-| `FIREWORKS_API_KEY` | Dense embeddings |
 | `GOOGLE_API_KEY` | Gemini (PDF → markdown extraction) |
 | `COHERE_API_KEY` | Reranking |
 | `GROQ_API_KEY` | Query classifier (and guardrails topic check) |
@@ -155,4 +154,4 @@ pytest --cov=src tests/
 - **`config/actions.py`** overrides NeMo's built-in `self_check_input` action to consider the immediately-preceding turn when judging topic relevance, so short follow-ups ("give me for btech") aren't misjudged as off-topic in isolation.
 - **TurboQuant (4-bit) quantization** is enabled on the `my_documents` Qdrant collection's dense vectors (`src/vector_store/qdrant_client.py`) — ~8x storage reduction with minimal recall loss; the image collection is left unquantized.
 - **Guardrails NIM and Groq calls, and most third-party APIs used here, run on free-tier quotas** — latency and rate limits follow each provider's free-tier terms.
-- **Dense embeddings have a local fallback**: `get_dense_embeddings()` (`src/embeddings/resilient_embeddings.py`) calls Fireworks first; on failure it retries against a local Qwen3-Embedding-0.6B ONNX model (`src/embeddings/fallback_embeddings.py`, no API key, lazy-loaded — it never runs unless Fireworks fails). Every fallback use is logged via `logfire.error`.
+- **Dense embeddings run entirely locally**: `get_dense_embeddings()` (`src/embeddings/local_embeddings.py`) is a Qwen3-Embedding-0.6B ONNX model running on CPU — no API key, no network call. It's lazy-loaded (importing the module or constructing the class doesn't load the model or the ONNX runtime; only the first actual embed call does, and on a fresh machine that first call also downloads the model from Hugging Face, cached after that).

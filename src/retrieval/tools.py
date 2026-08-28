@@ -25,8 +25,8 @@ dense_embeddings = get_dense_embeddings()
 # an extra throwaway embedding call to check vector-size compatibility — see
 # _validate_collection_for_dense in langchain_qdrant/qdrant.py). Rebuilding
 # this inline inside classify_and_retrieve on every turn was paying that
-# validation cost (~1.4s Qdrant round-trip + a wasted Fireworks embed call)
-# on every single request for a schema that never changes at runtime.
+# validation cost (a Qdrant round-trip + a wasted embed call) on every
+# single request for a schema that never changes at runtime.
 text_vectorstore = QdrantVectorStore(
     client=qdrant_client,
     collection_name=settings.qdrant_text_collection,
@@ -42,7 +42,26 @@ class QueryCategory(BaseModel):
     )
 
 def get_classifier():
-    llm = ChatGroq(model=settings.groq_model, temperature=0, api_key=settings.groq_api_key)
+    # qwen/qwen3.6-27b is a reasoning model -- much slower than the old
+    # "instant" model this replaced, and its <think>...</think> reasoning
+    # trace is irrelevant to a 4-way classification task, so it's bounded
+    # and stripped rather than left at provider defaults:
+    #   - request_timeout: reasoning models can run well past a typical
+    #     instant-model timeout.
+    #   - reasoning_effort="none": this task doesn't need chain-of-thought,
+    #     only a short classification. ("low"/"medium"/"high" are rejected
+    #     by Groq for this model with a 400 -- it only accepts "none" or
+    #     "default".)
+    #   - reasoning_format="hidden": strip the reasoning trace so
+    #     with_structured_output's parser only ever sees the final answer.
+    llm = ChatGroq(
+        model=settings.groq_model,
+        temperature=0,
+        api_key=settings.groq_api_key,
+        request_timeout=60,
+        reasoning_effort="none",
+        reasoning_format="hidden",
+    )
     return llm.with_structured_output(QueryCategory)
 
 # --- 2. Text Retrieval Tool ---

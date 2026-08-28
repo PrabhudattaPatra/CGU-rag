@@ -7,7 +7,7 @@ settings.guardrails_config_path ("./config") in src/config.py. A function
 defined here with the same name as a built-in action cleanly overrides it,
 with no extra registration wiring needed anywhere else.
 
-Why self_check_input needs an override:
+Why self_check_input needs an override (part 1 -- history):
     NeMo's built-in self_check_input action (nemoguardrails/library/
     self_check/input_check/actions.py) judges topic-relevance from the
     CURRENT user message alone. src/graph/nodes/agent.py already passes the
@@ -25,12 +25,30 @@ Why self_check_input needs an override:
     context["last_user_message"] / context["last_bot_message"] -- so this
     override just threads that into the self_check_input prompt (see the
     `history` block added to that task in config/prompts.yml) instead of
-    discarding it. Everything else about the action is unchanged from the
-    built-in implementation.
+    discarding it.
+
+Why self_check_input needs an override (part 2 -- llm resolution):
+    The built-in action declares `llm: Optional[LLMModel] = None` and
+    relies on nemoguardrails' runtime rewriting that into the
+    self_check_input-specific model at dispatch time (colang/v1_0/runtime/
+    runtime.py: `if "llm" in kwargs and f"{action_name}_llm" in
+    registered_action_params: kwargs["llm"] = ...`). That rewrite only
+    fires if "llm" is already a key in kwargs, which in this nemoguardrails
+    version (0.23.0) it never is when no `type: main` model is configured
+    here (there isn't one -- every model here is task-specific: content_safety,
+    self_check_input) -- confirmed by instrumenting the dispatcher directly,
+    and reproduced identically regardless of which model backs
+    self_check_input (Groq or NIM), so it's not specific to either.
+    NeMo's own working `content_safety_check_input` built-in
+    (nemoguardrails/library/content_safety/actions.py) sidesteps this
+    entirely: it takes `llms: Dict[str, LLMModel]` (confirmed always
+    registered, regardless of a main model) and looks itself up by type
+    name. This override does the same for self_check_input instead of
+    depending on the "llm" rewrite.
 """
 
 import logging
-from typing import Optional
+from typing import Dict, Optional
 
 from nemoguardrails import RailsConfig
 from nemoguardrails.actions.actions import ActionResult, action
@@ -70,23 +88,35 @@ def _build_recent_history(context: dict, current_user_input: str) -> str:
 
 @action(is_system_action=True)
 async def self_check_input(
+    llms: Dict[str, LLMModel],
     llm_task_manager: LLMTaskManager,
     context: Optional[dict] = None,
-    llm: Optional[LLMModel] = None,
     config: Optional[RailsConfig] = None,
     **kwargs,
 ):
     """CVRGU override of NeMo's built-in self_check_input action.
 
-    Identical to the built-in implementation, except the rendered prompt
-    also receives a `history` variable (see _build_recent_history above),
-    so short context-dependent follow-ups are judged in light of the prior
-    on-topic exchange instead of in total isolation.
+    Two differences from the built-in implementation:
+      1. The rendered prompt also receives a `history` variable (see
+         _build_recent_history above), so short context-dependent
+         follow-ups are judged in light of the prior on-topic exchange
+         instead of in total isolation.
+      2. `llm` is looked up from the `llms` dict by type name instead of
+         accepted as a directly-injected `llm` parameter -- see the
+         "llm resolution" note in this module's docstring for why the
+         built-in's approach doesn't resolve to a real model here.
     """
     _MAX_TOKENS = 1024
     context = context or {}
     user_input = context.get("user_message")
     task = Task.SELF_CHECK_INPUT
+
+    llm = llms.get("self_check_input")
+    if llm is None:
+        raise ValueError(
+            "No model configured for type 'self_check_input' in config.yml -- "
+            "self_check_input cannot run without one."
+        )
 
     if user_input:
         history = _build_recent_history(context, user_input)

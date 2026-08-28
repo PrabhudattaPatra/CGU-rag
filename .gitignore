@@ -11,3 +11,13 @@ CLAUDE.md
 # Virtual environments
 .venv
 .env
+
+# Real Cloud Run deploy secrets (see DEPLOY.md) -- env.yaml.example is
+# the committed template, this is the filled-in file with real values
+env.yaml
+
+# Throwaway scratch scripts/logs created while debugging in a session
+# (this project's convention: leading underscore) -- never meant to be
+# committed, just a safety net in case one is left behind uncleaned
+_*.py
+_*.log
